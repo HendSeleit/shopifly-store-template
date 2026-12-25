@@ -10,4 +10,4 @@ binding = "ASSETS"
 [vars]
 STORE_ID = ""
 STORE_NAME = "My Store"
-STORE_TYPE = "external"
+STORE_TYPE = "pi"
