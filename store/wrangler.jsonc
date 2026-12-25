@@ -1,0 +1,10 @@
+{
+  "name": "shopifly-store",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "STORE_DATA", "class_name": "StoreData" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StoreData"] }]
+}

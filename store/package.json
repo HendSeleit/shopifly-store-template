@@ -1,0 +1,22 @@
+{
+  "name": "shopifly-store",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "PI_API_KEY": {
+        "description": "مفتاح باي السري الخاص بتطبيقك. يُحفظ في حسابك هنا فقط، ولا يصل إلى المنصة."
+      },
+      "STORE_LICENSE_KEY": {
+        "description": "كود ترخيص المتجر. انسخه من صفحة المنصة والصقه هنا كما هو."
+      }
+    }
+  }
+}
