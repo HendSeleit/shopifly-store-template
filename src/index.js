@@ -8,15 +8,14 @@ export default {
 
     // فحص الجاهزية: يُرجع نعم/لا فقط، ولا يكشف أي قيمة سرية
     if (url.pathname === "/health") {
-      const secretName = env.STORE_TYPE === "pi" ? "PI_API_KEY" : "PAYMENT_API_KEY";
       return Response.json(
         {
           ok: true,
           store: env.STORE_NAME || "",
-          type: env.STORE_TYPE || "",
+          type: "pi",
           kv: !!env.KV,
-          secret: !!env[secretName],
-          secretName
+          secret: !!env.PI_API_KEY,
+          secretName: "PI_API_KEY"
         },
         { headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } }
       );
