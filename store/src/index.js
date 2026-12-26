@@ -52,6 +52,14 @@ async function openStore(env, origin, license) {
   return message(reply.error);
 }
 
+// الصفحات التي تطلبها باي: كود التحقق، والخصوصية، والشروط. محتواها عام، فلا يُرسل معها توقيع ولا سر
+const PAGES = { "/validation-key.txt": "validation", "/privacy": "privacy", "/terms": "terms" };
+async function openPage(url, id) {
+  const res = await fetch(`${PLATFORM}/api/connect/page?${new URLSearchParams({ id, p: PAGES[url.pathname], origin: url.origin })}`, { redirect: "manual", signal: AbortSignal.timeout(15000) });
+  if (res.status !== 200) return new Response("Not found", { status: res.status === 404 ? 404 : 503 });
+  return new Response(await res.text(), { headers: url.pathname.endsWith(".txt") ? { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } : HEADERS });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -64,6 +72,7 @@ export default {
         if (!valid || !/^[a-f0-9]{32}$/.test(challenge)) return Response.json({ ok: false }, { status: 400 });
         return Response.json({ proof: await sign(license, ["prove", license.match(LICENSE)[2], url.origin, challenge].join("\n")) });
       }
+      if (PAGES[url.pathname] && valid && request.method === "GET") return await openPage(url, license.match(LICENSE)[2]);
       if (url.pathname !== "/") return new Response("Not found", { status: 404 });
       if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
       return valid ? await openStore(env, url.origin, license) : message("no_license");
