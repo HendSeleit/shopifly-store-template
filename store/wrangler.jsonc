@@ -1,5 +1,5 @@
 {
-  "name": "paste-store-name-here",
+  "name": "my-store-test",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["global_fetch_strictly_public"],
