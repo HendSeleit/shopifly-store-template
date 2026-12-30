@@ -5,6 +5,8 @@ const net = parts(own.STORE_LICENSE_KEY)?.net; if (net) process.env.NETWORK = ne
 const ITEM = /^([a-f0-9]{24})-(\d{1,2})$/, tickets = (ids) => [...new Set(ids.map((id) => ITEM.exec(id)?.[1]).filter(Boolean))];
 const box = (env, path, body) => env.STORE_DATA.get(env.STORE_DATA.idFromName("store")).fetch("https://store/" + path, { method: "POST", body: JSON.stringify(body) }).then((r) => r.json());
 const where = (c) => { if (!c?.fullName) return undefined; const place = [c.country, c.region, c.city, c.address1, c.building, c.address2, c.postal].filter(Boolean).join("، "); return { name: String(c.fullName).slice(0, 80), phone: [c.phone, c.phone2].filter(Boolean).join(" / ").slice(0, 60), place: place.slice(0, 400), ...(c.notes ? { note: String(c.notes).slice(0, 300) } : {}) }; };
+// كم رُدّ من مبلغ هذه الدفعة حتى الآن، من 0 إلى 1. أمواله الزائدة من دفعة ثانية لا تُحسب
+const shareOf = (o) => { const all = Number(o.total), back = (o.refunds || []).filter((r) => r.payment === o.txid).reduce((n, r) => n + Number(r.amount), 0); return all > 0 && back > 0 ? Math.min(1, back / all) : 0; };
 export const SETTINGS = {
   storeName: "Store", orderPrefix: "ORD", invoicePrefix: "INV", askEmail: false,
   async products(env, ids) { const t = tickets(ids).slice(0, 20); if (!t.length) return []; const r = await ask(env, "bill", { tickets: t }); if (r.status !== 200) throw new Error("bill " + r.status); return (await r.json()).items.filter((x) => ids.includes(x.id)); },
@@ -13,6 +15,6 @@ export const SETTINGS = {
   async person(env, id) { return /^[a-f0-9]{64}$/.test(id) ? (await box(env, "who", { id })).person : null; },
   async onChange(env, what, order) {
     if (what === "gift") return void (await box(env, "event", { event: { what, id: order.id, to: order.person, amount: order.amount, message: order.message } }));
-    for (const ticket of tickets(order.items.map((i) => i.id))) await box(env, "event", { event: { what, ticket, order: order.id, ref: order.txid || order.id, status: order.status, all: !!order.refunded }, ...(what === "paid" ? { ship: where(order.customer) } : {}) });
+    for (const ticket of tickets(order.items.map((i) => i.id))) await box(env, "event", { event: { what, ticket, order: order.id, ref: order.txid || order.id, status: order.status, all: !!order.refunded, ...(what === "refunded" && !order.refunded ? { share: shareOf(order) } : {}) }, ...(what === "paid" ? { ship: where(order.customer) } : {}) });
   }
 };
