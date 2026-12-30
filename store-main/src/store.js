@@ -1,6 +1,7 @@
 // متجر التاجر: الموقع ولوحته والدفع والفواتير والاسترداد والهدايا، من عنوان واحد في حساب التاجر.
 // شكل الصفحات من المنصة. الدفع كله هنا، بتطبيق Pi الخاص بالتاجر، ومن محفظته وإليها.
 import { LICENSE, ask, file, page, parts, setup, sha, sign, view } from "./link.js";
+import { alertOwner, telegram } from "./telegram.js";
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 const PLAIN = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" };
 const MESSAGES = {
@@ -16,11 +17,12 @@ const box = (env, path, body) => env.STORE_DATA.get(env.STORE_DATA.idFromName("s
 
 // أدوات الذكاء وقص الخلفية: من حساب التاجر نفسه في كلاودفلير، بالحصة المجانية التي يعطيها كلاودفلير لكل حساب، وبلا أي مفتاح.
 // COST: تقدير تقريبي لما يستهلكه الطلب من 10,000 وحدة في اليوم. النسختان في حساب واحد، فلكل نسخة أقل من النصف، فلا تُحسب على التاجر مبالغ. نموذج غير مكتوب هنا لا يعمل
-export const COST = { "@cf/zai-org/glm-4.7-flash": 80, "@cf/openai/whisper-large-v3-turbo": 60, "@cf/meta/m2m100-1.2b": 15, "@cf/black-forest-labs/flux-2-klein-4b": 200 }, SHARE = 4500, CUTS = 2000;
+export const COST = { "@cf/zai-org/glm-4.7-flash": 80, "@cf/openai/whisper-large-v3-turbo": 60, "@cf/meta/m2m100-1.2b": 15, "@cf/black-forest-labs/flux-2-klein-4b": 200 }, SHARE = 4500, CUTS = 1000;
 const b64of = (buf) => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }, bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), late = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error("slow")), ms); })]).finally(() => clearTimeout(t)); };
 async function runHere(env, asks, b64) { // يعيد { ran } أو { image } أو { error }
   if (!Array.isArray(asks) || asks.length > 4) return { error: "ai_fail" }; const ran = {};
   for (const q of asks) {
+    if (q.model === "telegram") return { reply: await box(env, "tg", { act: String(q.input?.do || "") }) };
     const cut = q.model === "cut", cost = cut ? 1 : COST[q.model]; if (!cost || (cut ? !env.IMAGES : !env.AI)) return { error: cut ? "cut_here" : "ai_off" }; const room = await box(env, "room", { k: cut ? "cut" : "ai", n: cost, max: cut ? CUTS : SHARE }); if (!room.ok) return { error: cut ? "cut_month" : "ai_day" };
     try {
       if (cut) { const r = await late(env.IMAGES.input(new Blob([bytes(b64)]).stream()).transform({ segment: "foreground" }).output({ format: "image/webp" }), 40000); return { image: b64of(await (await r.response()).arrayBuffer()) }; }
@@ -54,7 +56,8 @@ export function store(kit) {
     let act = "", b64 = ""; try { const j = body ? JSON.parse(body) : {}; act = j.act || ""; b64 = String(j.b64 || ""); if (j.ran !== undefined) return json({ ok: false, error: "bad_input" }, 400); } catch { return json({ ok: false, error: "bad_input" }, 400); }
     const up = /^https:\/\/[a-z0-9]+\.pinet\.com$/i.exec(request.headers.get("X-Up") || "")?.[0] || "", r = await ask(env, "shop", { path, q: url.search, who: me, body, up }), text = await r.text();
     if (path !== "shop" || r.status !== 200 || !me) return new Response(text, { status: r.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
-    let x = JSON.parse(text); if (x.error === "run_ai") { const r = await runHere(env, x.asks, b64); if (!r.ran) return json(r.error ? { ok: false, error: r.error } : { ok: true, image: r.image }, r.error ? 409 : 200); const again = await ask(env, "shop", { path, q: url.search, who: me, body: JSON.stringify({ ...JSON.parse(body), ran: r.ran }), up }); x = await again.json(); if (x.error === "run_ai") x = { ok: false, error: "ai_fail" }; return json(x, x.ok ? 200 : 409); }
+    let x = JSON.parse(text); if (x.error === "run_ai") { const r = await runHere(env, x.asks, b64); if (r.reply) return json(r.reply, r.reply.ok ? 200 : 409); if (!r.ran) return json(r.error ? { ok: false, error: r.error } : { ok: true, image: r.image }, r.error ? 409 : 200); const again = await ask(env, "shop", { path, q: url.search, who: me, body: JSON.stringify({ ...JSON.parse(body), ran: r.ran }), up }); x = await again.json(); if (x.error === "run_ai") x = { ok: false, error: "ai_fail" }; if (!x.ok) return json(x, 409); }
+    if (x.ok && ["chat", "voice", "help", "ask", "book", "offer"].includes(act)) await box(env, "tell", { act }); // تنبيه عاجل لصاحب المتجر، إن ربط حسابه
     if (act === "forget") await kit.checkoutFetch(new Request(url.origin + "/api/pi/details", { method: "DELETE", headers: { Authorization: request.headers.get("authorization") } }), { ...env, ...forKit(conf || {}) }).catch(() => {}); // بيانات التوصيل المحفوظة عند التاجر أيضًا
     if (act === "desk" && Array.isArray(x.orders) && x.orders.length) { const { ships } = await box(env, "ships", { t: x.orders.map((o) => o.ticket).filter(Boolean) }); for (const o of x.orders) if (ships[o.ticket]) o.ship = ships[o.ticket]; } // العناوين محفوظة هنا، ولا تصل إلى المنصة
     return json(x);
@@ -86,11 +89,13 @@ export function storeData(piStatus) {
         case "state": { if (!(await s.get("since"))) await s.put("since", Date.now()); let check = await s.get("pi"); if (!check || check.value === "missing" || Date.now() - check.at > 600000) { check = { value: await piStatus(this.env), at: Date.now() }; await s.put("pi", check); } return reply({ data: "ready", pi: check.value, conf: (await s.get("conf")) || null }); }
         case "keep": await s.put("conf", d.conf); return reply({ ok: true });
         case "person": { const k = "p:" + d.id, old = await s.get(k); if (!old || old.name !== d.name) await s.put(k, { uid: d.uid, name: d.name }); return reply({ ok: true }); }
+        case "tg": return reply(await telegram(s, this.env, d.act));
+        case "tell": { if (!(await s.get("conf"))?.tg) return reply({ ok: true }); const T = { chat: "رسالة جديدة من عميل.", voice: "رسالة صوتية جديدة من عميل.", help: "عميل أبلغ عن مشكلة في طلبه.", ask: "طلب مكتوب جديد.", book: "موعد جديد.", offer: "عميل عرض منتجًا للبيع." }; if (T[d.act]) await alertOwner(s, this.env, d.act, T[d.act] + " التفاصيل في لوحة متجرك.", ["chat", "voice"].includes(d.act) ? 600000 : 0); return reply({ ok: true }); }
         case "room": { const k = "room:" + d.k + ":" + new Date().toISOString().slice(0, d.k === "cut" ? 7 : 10), n = (await s.get(k)) || 0; if (n + d.n > d.max) return reply({ ok: false }); if (!n) { const old = await s.get("room:last:" + d.k); if (old && old !== k) await s.delete(old); await s.put("room:last:" + d.k, k); } await s.put(k, Math.max(0, n + d.n)); return reply({ ok: true }); } // ما استُهلك اليوم من حصة الذكاء، وهذا الشهر من القص
         case "who": return reply({ person: (await s.get("p:" + d.id)) || null });
         case "ships": { const ships = {}; for (const t of (d.t || []).slice(0, 1500)) { const x = /^[a-f0-9]{24}$/.test(t) && (await s.get("ship:" + t)); if (x) ships[t] = x; } return reply({ ships }); }
         // حدث مال: يُحفظ أولًا ثم يُرسل. لو انقطع الاتصال تُعاد المحاولة وحدها، فلا يبقى طلب مدفوع مكتوبًا «بانتظار الدفع»
-        case "event": { if (d.ship && d.event.ticket) await s.put("ship:" + d.event.ticket, d.ship); const l = (await s.get("later")) || []; l.push({ ...d.event, k: crypto.randomUUID() }); await s.put("later", l.slice(-500)); await this.send(); return reply({ ok: true }); }
+        case "event": { if (d.ship && d.event.ticket) await s.put("ship:" + d.event.ticket, d.ship); const l = (await s.get("later")) || []; l.push({ ...d.event, k: crypto.randomUUID() }); await s.put("later", l.slice(-500)); await this.send(); if (d.event.what === "paid" && (await s.get("conf"))?.tg) await alertOwner(s, this.env, "paid", `وصلت دفعة جديدة. رقم الطلب: ${String(d.event.order || "").slice(0, 24)}`); return reply({ ok: true }); }
       }
       return reply({ ok: false });
     }
