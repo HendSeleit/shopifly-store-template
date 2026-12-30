@@ -113,6 +113,7 @@ export class CheckoutDB extends DurableObject {
   untold(count) { return this._one(() => { const now = Date.now(), l = this._rows("SELECT * FROM untold WHERE next <= ? ORDER BY next LIMIT ?", now, count); for (const x of l) this.sql.exec("UPDATE untold SET tries = tries + 1, next = ? WHERE k = ?", now + Math.min(60, 2 ** (x.tries + 1)) * MINUTE, x.k); return l; }); }
   /** prefix: the first part of the ids of its lines. An order with several of the template's bills goes as far as the slowest of them. */
   follow(prefix, status) {
+    if (status === "cancelled" && /^[a-f0-9]{24}-$/.test(prefix)) return this._one(() => { const [r] = this._rows("SELECT v FROM orders WHERE status IN ('paid', 'processing') AND instr(v, ?) > 0 LIMIT 1", '"id":"' + prefix), o = r && JSON.parse(r.v); if (!o || !o.items.every((i) => i.id.startsWith(prefix))) return null; o.status = "cancelled"; this._say(o, "cancelled", "", "store"); this._owed(o); return this._save(o); });      // an order with several bills: only a person cancels it
     const steps = ["paid", "processing", "shipped", "delivered"], to = steps.indexOf(status); if (to < 1 || !/^[a-f0-9]{24}-$/.test(prefix)) return null;
     return this._one(() => {
       const [r] = this._rows("SELECT v FROM orders WHERE status IN ('paid', 'processing', 'shipped') AND instr(v, ?) > 0 LIMIT 1", '"id":"' + prefix); if (!r) return null; const o = JSON.parse(r.v), all = [...new Set(o.items.map((i) => i.id.slice(0, 25)))];

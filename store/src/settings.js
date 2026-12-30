@@ -5,6 +5,8 @@ const net = parts(own.STORE_LICENSE_KEY)?.net; if (net) process.env.NETWORK = ne
 const ITEM = /^([a-f0-9]{24})-(\d{1,2})$/, tickets = (ids) => [...new Set(ids.map((id) => ITEM.exec(id)?.[1]).filter(Boolean))];
 const GONE = "One of the products is no longer available. Please refresh the page.";
 // الطلب يُدفع كاملًا: كل سطور التذكرة بكمياتها كلها، فلا يصير طلب مدفوعًا بسطر واحد منه
+// سعر التوصيل حُسب لدولة، فالعنوان يجب أن يكون فيها
+const AWAY = "The delivery price is for another country. Please choose that country in the address, or order again from the cart.", away = (full, who) => !!who?.countryCode && full.some((x) => x.to && x.to !== who.countryCode);
 const whole = (full, items) => { const n = new Map(items.map((i) => [i.id, i.qty])); return n.size === items.length && full.length === items.length && full.every((x) => n.get(x.id) === x.stock); };
 const linesOf = (order, ticket) => order.items.filter((i) => i.id.startsWith(ticket + "-")).map((i) => [Number(i.id.slice(ticket.length + 1)), i.qty]);
 const fullOf = async (env, t) => { const r = await ask(env, "bill", { tickets: t }); if (r.status !== 200) throw new Error("bill " + r.status); return (await r.json()).items; };
@@ -15,7 +17,7 @@ const shareOf = (o) => { const all = Number(o.total), back = (o.refunds || []).f
 export const SETTINGS = {
   storeName: "Store", orderPrefix: "ORD", invoicePrefix: "INV", askEmail: false,
   async products(env, ids) { const t = tickets(ids).slice(0, 20); if (!t.length) return []; return (await fullOf(env, t)).filter((x) => ids.includes(x.id)); },
-  async check(env, items) { const t = tickets(items.map((i) => i.id)); return t.length && t.length <= 20 && whole(await fullOf(env, t), items) ? "" : GONE; },
+  async check(env, items, who) { const t = tickets(items.map((i) => i.id)), full = t.length && t.length <= 20 ? await fullOf(env, t) : []; return !full.length || !whole(full, items) ? GONE : away(full, who) ? AWAY : ""; },
   shipping: [{ id: "site", nameEn: "Delivery by the store", nameAr: "توصيل من المتجر", days: "2-5", usd: 0, freeOver: null }],
   // صاحب الهدية: رقمه عند Pi محفوظ هنا منذ دخوله المتجر، ولا يُكتب في أي صفحة
   async person(env, id) { return /^[a-f0-9]{64}$/.test(id) ? (await box(env, "who", { id })).person : null; },

@@ -12,6 +12,7 @@ export const SERVER_WORDS = [
   ["Payments are not open yet on this version of the store.", "الدفع غير متاح بعد في هذه النسخة من المتجر."],
   ["Your cart is empty.", "السلة فارغة."],
   ["Invalid quantity.", "الكمية غير صحيحة."],
+  ["The delivery price is for another country. Please choose that country in the address, or order again from the cart.", "سعر التوصيل محسوب لدولة أخرى. اختر الدولة نفسها في العنوان، أو أعد الطلب من السلة."],
   ["One of the products is no longer available. Please refresh the page.", "أحد المنتجات لم يعد متاحًا. يُرجى تحديث الصفحة."],
   [/^"(.*)" is no longer available\.$/, "المنتج «$1» لم يعد متاحًا."],
   [/^Only (\d+) available of "(.*)"\.$/, "المتاح من «$2» هو $1 فقط."],

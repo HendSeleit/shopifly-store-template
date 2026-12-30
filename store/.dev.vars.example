@@ -1,2 +1,4 @@
 PI_API_KEY=
 STORE_LICENSE_KEY=
+# اختياري: خريطة العنوان
+AZURE_MAPS_KEY=
