@@ -113,7 +113,7 @@ export function storeData(piStatus) {
     }
     async send() {
       const s = this.s; for (const x of ((await s.get("later")) || []).slice(0, 25)) {
-        let done = false; try { const r = await ask(this.env, "sale", x); done = r.status === 200 || r.status === 410; } catch { /* تُعاد المحاولة */ }
+        let done = false; try { const r = await ask(this.env, "sale", x); done = r.status === 200 || r.status === 410; if (r.status === 200) { const k = await r.json().catch(() => null), p = k?.bell && (await s.get("p:" + k.to)); if (p?.uid) await ring(this.env, p.uid, (await s.get("conf"))?.name || "", "pass"); } } catch { /* تُعاد المحاولة */ }
         if (!done) { const n = ((await s.get("tries")) || 0) + 1; await s.put("tries", n); await s.setAlarm(Date.now() + Math.min(3600000, 15000 * 2 ** Math.min(n, 8))); return; } await s.put("later", ((await s.get("later")) || []).filter((q) => q.k !== x.k)); await s.put("tries", 0);
       }
       if (((await s.get("later")) || []).length) await s.setAlarm(Date.now() + 1000);
