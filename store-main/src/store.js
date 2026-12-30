@@ -3,7 +3,7 @@
 import { LICENSE, ask, file, page, parts, setup, sha, sign, view } from "./link.js";
 import { alertOwner, telegram } from "./telegram.js";
 import { ring } from "./notify.js";
-import { maps, mapsKey } from "./maps.js";
+import { maps, mapsKey } from "./maps.js"; import { usage } from "./usage.js";
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 const PLAIN = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" };
 const MESSAGES = {
@@ -61,6 +61,7 @@ export function store(kit) {
     // خروج صاحب المتجر من كل أجهزته: كل دخول أقدم من هذه اللحظة لا يفتح لوحته ولا فواتيره. رمز الدخول نفسه لا يُحفظ، بل بصمته
     if (act === "outall") { if (!me || !(await isOwner(env, me))) return json({ ok: false, error: "not_owner" }, 403); good.clear(); return json(await box(env, "outall")); }
     if (me && (await isOwner(env, me)) && !(await fresh(request, env))) return json({ ok: false, error: "login_required" }, 401);
+    if (act === "cloud") return me && (await isOwner(env, me)) ? json({ ok: true, cloud: await usage(env) }) : json({ ok: false, error: "not_owner" }, 403); // أرقام حساب التاجر تُقرأ هنا، ولا تصل إلى المنصة
     // موقع العميل على الخريطة يبقى هنا، في حساب التاجر. إلى المنصة يذهب رقمه فقط
     const mine = me ? await sha(`shop|${parts(env.STORE_LICENSE_KEY).id}|${me.id}`) : ""; if (act === "place" && me) { const j = JSON.parse(body), [y, x] = [Number(j.at?.[0]), Number(j.at?.[1])], at = j.at && Math.abs(y) <= 85 && Math.abs(x) <= 180 ? [Math.round(y * 1e5) / 1e5, Math.round(x * 1e5) / 1e5] : null, text = String(j.text || "").replace(/\s+/g, " ").trim().slice(0, 240); if (!at && text.length < 4) return json({ ok: false, error: "miss" }, 409); const { id } = await box(env, "place", { uid: mine, at, x: text }); body = JSON.stringify({ act, id, off: j.off, c: j.c }); }
     const up = /^https:\/\/[a-z0-9]+\.pinet\.com$/i.exec(request.headers.get("X-Up") || "")?.[0] || "", r = await ask(env, "shop", { path, q: url.search, who: me, body, up }), text = await r.text();

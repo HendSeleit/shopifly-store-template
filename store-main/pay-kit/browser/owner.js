@@ -92,7 +92,7 @@ async function act(el) {
   } catch (e) { say(why(e)); }
 }
 export async function mount() {
-  const o = window.PiCheckoutOptions || {}; root = document.getElementById("pi-owner"); if (!root) return; S.lang = o.lang || document.documentElement.lang || "ar"; S.words = o.words || null; S.config = await api("config", { open: true });
+  const o = window.PiCheckoutOptions || {}; root = document.getElementById("pi-owner"); if (!root) return; S.lang = o.lang || document.documentElement.lang || "ar"; { const want = new URLSearchParams(location.search).get("find") || ""; if (/^[\w-]{1,60}$/.test(want)) state.q = want; } /* the store's dashboard opens one order here */ S.words = o.words || null; S.config = await api("config", { open: true });
   root.addEventListener("click", async (e) => { const el = e.target.closest("[data-own]"); if (!el || el.disabled) return; el.disabled = true; try { await act(el); } finally { el.disabled = false; } });
   root.addEventListener("submit", async (e) => {
     e.preventDefault(); const f = e.target; if (f.classList.contains("pic-find")) { state.status = f.elements.status.value; state.q = f.elements.q.value.trim(); return read(); }

@@ -8,6 +8,8 @@ const GONE = "One of the products is no longer available. Please refresh the pag
 // سعر التوصيل حُسب لدولة، فالعنوان يجب أن يكون فيها
 const AWAY = "The delivery price is for another country. Please choose that country in the address, or order again from the cart.", away = (full, who) => !!who?.countryCode && full.some((x) => x.to && x.to !== who.countryCode);
 const whole = (full, items) => { const n = new Map(items.map((i) => [i.id, i.qty])); return n.size === items.length && full.length === items.length && full.every((x) => n.get(x.id) === x.stock); };
+// ما دُفع بعملة Pi في هذه التذكرة: مجموع سطورها كما وزعها طلب الحزمة
+const piOf = (order, ticket) => { const own = order.items.filter((i) => i.id.startsWith(ticket + "-")), sum = own.reduce((n, i) => n + (Number(i.lineTotal) || 0), 0); return Math.round((own.length === order.items.length ? Number(order.total) || sum : sum) * 1e7) / 1e7; };
 const linesOf = (order, ticket) => order.items.filter((i) => i.id.startsWith(ticket + "-")).map((i) => [Number(i.id.slice(ticket.length + 1)), i.qty]);
 const fullOf = async (env, t) => { const r = await ask(env, "bill", { tickets: t }); if (r.status !== 200) throw new Error("bill " + r.status); return (await r.json()).items; };
 const box = (env, path, body) => env.STORE_DATA.get(env.STORE_DATA.idFromName("store")).fetch("https://store/" + path, { method: "POST", body: JSON.stringify(body) }).then((r) => r.json());
@@ -23,6 +25,6 @@ export const SETTINGS = {
   async person(env, id) { return /^[a-f0-9]{64}$/.test(id) ? (await box(env, "who", { id })).person : null; },
   async onChange(env, what, order) {
     if (what === "gift") return void (await box(env, "event", { event: { what, id: order.id, to: order.person, amount: order.amount, message: order.message } }));
-    for (const ticket of tickets(order.items.map((i) => i.id))) await box(env, "event", { event: { what, ticket, order: order.id, ref: order.txid || order.id, status: order.status, ...(what === "paid" ? { lines: linesOf(order, ticket) } : {}), all: !!order.refunded, ...(what === "refunded" && !order.refunded ? { share: shareOf(order) } : {}) }, ...(what === "paid" ? { ship: where(order.customer) } : {}) });
+    for (const ticket of tickets(order.items.map((i) => i.id))) await box(env, "event", { event: { what, ticket, order: order.id, ref: order.txid || order.id, status: order.status, ...(what === "paid" ? { lines: linesOf(order, ticket), pi: piOf(order, ticket) } : {}), all: !!order.refunded, ...(what === "refunded" && !order.refunded ? { share: shareOf(order) } : {}) }, ...(what === "paid" ? { ship: where(order.customer) } : {}) });
   }
 };
