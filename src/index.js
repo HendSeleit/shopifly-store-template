@@ -1,10 +1,10 @@
 // بداية متجر التاجر. لا تكتب أي مفتاح في هذه الملفات: المفاتيح مكانها إعدادات متجرك في كلاودفلير.
-import { checkoutFetch, checkoutScheduled, CheckoutDB } from "../pay-kit/server/index.js";
+import { checkoutFetch, checkoutScheduled, CheckoutDB, follow } from "../pay-kit/server/index.js";
 import { getUser } from "../pay-kit/server/core.js";
 import { message, store, storeData } from "./store.js";
 import { parts } from "./link.js";
 import { piStatus } from "./pi.js";
-const handle = store({ checkoutFetch, getUser });
+const handle = store({ checkoutFetch, getUser, follow });
 export { CheckoutDB };
 export const StoreData = storeData(piStatus);
 export default {

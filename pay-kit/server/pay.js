@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { db } from "./db.js";
-import { HttpError, assertPaymentsOpen, chainOf, getApiKey, getPayment, goods, piRequest, rateNow, sameAmount, testPrice, told } from "./core.js";
+import { HttpError, assertPaymentsOpen, chainOf, checkWhole, getApiKey, getPayment, goods, piRequest, rateNow, sameAmount, testPrice, told } from "./core.js";
 import { CLOSE_AFTER_MS, isLate, isOrderId, publicOrder, readOrder } from "./orders.js";
 import { endPayment } from "./unpaid.js";
 import { piOf } from "./rate.js";
@@ -18,7 +18,8 @@ const act = (paymentId, what, body) => piRequest("/payments/" + encodeURICompone
 /** What the order was in Pi when this payment was approved. A payment that was approved is good for its own amount, also when the order was priced again since. */
 const approvedAs = (o, paymentId) => { const a = (o.asked || []).find((x) => x.paymentId === paymentId); return a ? piOf(o, a.rate) : null; };
 const notWaiting = (o) => new HttpError(409, o.status === "cancelled" ? "This order was cancelled or expired." : "This order is already paid.");
-const piecesOf = async (o) => { const list = await goods(env, o.items.map((i) => i.id)); return o.items.map((i) => ({ id: i.id, qty: i.qty, stock: (list.get(i.id) || {}).stock ?? null })); };
+/** Money that Pi confirmed is written down also while the template's own database does not answer: its pieces were looked at before Pi let the money go. */
+const piecesOf = async (o) => { const list = await goods(env, o.items.map((i) => i.id)).catch((e) => { console.error("Stock not read:", o.id, e.message); return new Map(); }); return o.items.map((i) => ({ id: i.id, qty: i.qty, stock: (list.get(i.id) || {}).stock ?? null })); };
 
 /** An order, ended first if its 24 hours are over. */
 export async function loadOrder(id) {
@@ -60,6 +61,7 @@ export async function approvePayment({ paymentId, user }) {
   }
   // Pieces are kept for this buyer BEFORE Pi lets the money go, so one piece is never sold twice.
   const list = await goods(env, o.items.map((i) => i.id)), missing = o.items.find((i) => !list.has(i.id)); if (missing) throw new HttpError(409, `"${missing.name}" is no longer available.`);
+  await checkWhole(env, o.items);
   const held = await db.hold(o.id, o.items.map((i) => ({ id: i.id, qty: i.qty, stock: list.get(i.id).stock })), HOLD_MS); if (!held.ok) throw new HttpError(409, `"${o.items.find((i) => i.id === held.id).name}" is no longer available.`);
   if (o.paymentId !== paymentId && !(await db.patchUnpaid(o.id, { paymentId, asked: [...(o.asked || []), { paymentId, rate: o.rate, at: Date.now() }].slice(-20) }, { paymentId: o.paymentId, total: o.total, quotedAt: o.quotedAt }))) throw new HttpError(409, "This order is no longer waiting for payment.");
   if (!(payment.status && payment.status.developer_approved) && !(await act(paymentId, "approve")).ok) throw new HttpError(502, "Pi could not approve this payment."); return { ok: true };
@@ -80,7 +82,7 @@ export async function finalizePayment({ paymentId, txid, user }) {
   const sure = (p) => !!(p.transaction && p.transaction.txid) && !(p.status && p.status.transaction_verified === false); if (!sure(payment)) payment = await getPayment(paymentId);
   if (!sure(payment)) await notSure(o, payment, "Pi could not confirm this payment yet."); if (payment.transaction.verified === false) await notSure(o, payment, "The blockchain transaction does not match this payment.", 409);
   const saved = await db.recordPayment(o.id, { paymentId, txid: payment.transaction.txid, network: payment.network || null, amount: Number(payment.amount), items: await piecesOf(o), paid: approvedAs(o, paymentId) }); if (!saved.order) throw new HttpError(404, "Order not found.");
-  if (saved.changed) { console.log((saved.duplicate ? "SECOND_PAYMENT " : saved.order.refundNeeded ? "ORDER_REFUND_NEEDED " : "ORDER_PAID ") + JSON.stringify({ orderId: o.id, paymentId })); await told(env, "paid", publicOrder(saved.order)); }
+  if (saved.changed) { console.log((saved.duplicate ? "SECOND_PAYMENT " : saved.order.refundNeeded ? "ORDER_REFUND_NEEDED " : "ORDER_PAID ") + JSON.stringify({ orderId: o.id, paymentId })); await told(env, "paid", publicOrder(saved.order), "paid:" + paymentId); }
   return { ok: true, order: publicOrder(saved.order) };
 }
 
@@ -90,13 +92,22 @@ export async function askWaiting() {
     if (isLate(o)) { await endLate(o); continue; } const p = await getPayment(o.paymentId); if (!isCancelled(p) && p.transaction && p.transaction.txid) await finalizePayment({ paymentId: o.paymentId, user: { uid: o.uid } });
   } catch (e) { console.error("Waiting order:", o.id, e.message); }
 }
+/** What the template did not take yet: told again, as the order is now. */
+export async function retell() {
+  for (const x of await db.untold(10)) {
+    if (x.what === "gift") { const t = await db.transfer(x.id); if (t) await told(env, "gift", { id: t.id, person: t.person, amount: t.amount, message: t.message, txid: t.txid }, x.k); else await db.toldDone(x.k); continue; }
+    const o = await readOrder(x.id); if (!o) { await db.toldDone(x.k); continue; } await told(env, x.what, publicOrder(o), x.k);
+  }
+}
+/** The merchant changed an order on the template's own page: the same step here, so a refund opens at the right time. Only forward, and never for money that is not confirmed. Not told back. */
+export const follow = (prefix, status) => db.follow(prefix, status);
 /** The hourly timer: the closed orders that once had a payment, and the old ones that never had one. */
 export async function hourly() {
   for (const x of await db.closedToAsk(3)) {
     const p = await getPayment(x.paymentId).catch(() => null); if (!p) continue;
     if (isCancelled(p) && !(p.transaction && p.transaction.txid)) await db.closedDone(x.paymentId); else if (p.transaction && p.transaction.txid) await finalizePayment({ paymentId: x.paymentId, user: { uid: x.uid } }).catch((e) => console.error("Not confirmed yet:", x.id, e.message));
   }
-  await db.endOld(24 * 3600 * 1000); await db.wakeToAsk(); await db.tidy();
+  await retell(); await db.endOld(24 * 3600 * 1000); await db.wakeToAsk(); await db.tidy();
 }
 /** The owner ends an order whose money Pi never confirmed. Pi is asked once more first, and while it does not answer nothing is ended. */
 export async function closeUnconfirmed(id) {

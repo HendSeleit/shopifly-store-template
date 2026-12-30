@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { db } from "./db.js";
 import { SETTINGS } from "../store.settings.js";
 import { HttpError, clean, getPayment, getUser, goods, rateLimit, refundsOpen, requireOwner, shippingPrice, testPrice, told } from "./core.js";
-import { approvePayment, closeUnconfirmed, finalizePayment, hourly, loadOrder, quoteOrder } from "./pay.js";
+import { approvePayment, closeUnconfirmed, finalizePayment, follow, hourly, loadOrder, quoteOrder } from "./pay.js";
 import { CLOSE_AFTER_MS, MAX_QTY, createOrder, newToken, publicOrder } from "./orders.js";
 import { earlierUnpaid, endPayment, moneySent, replaceEarlier } from "./unpaid.js";
 import { FRESH, withAge } from "./rate.js";
@@ -12,6 +12,7 @@ import { createGift, gifts } from "./gifts.js";
 import { approveDetails, invoiceFile, invoiceLink, previewLink, saveDetails, storeDetails, storeForOwner } from "./invoice.js";
 
 export { CheckoutDB } from "./checkout-db.js";
+export { follow };
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 const sameToken = (a, b) => { const x = Buffer.from(String(a || "")), y = Buffer.from(String(b || "")); return x.length === y.length && crypto.timingSafeEqual(x, y); };
@@ -27,7 +28,8 @@ const ROUTES = {
   "GET rate": async () => { if (!kept || Date.now() - kept.at >= FRESH) kept = await db.piRate(); return { rate: withAge(kept) }; },
 
   /** What is in the cart, as the server sees it: names and prices of now. Nothing is written. */
-  "POST cart": async ({ env, body }) => {
+  "POST cart": async ({ env, body, request }) => {
+    await rateLimit(clean(request.headers.get("cf-connecting-ip"), 60) || "all", "cart", 240, 3600);
     const raw = (Array.isArray(body.items) ? body.items : []).slice(0, 20).map((i) => ({ id: clean(i && i.id, 60), qty: Math.max(1, Math.floor(Number(i && i.qty)) || 1) })), ids = raw.map((i) => i.id), [list, sold] = await Promise.all([goods(env, ids), db.sold(ids)]);
     return { items: raw.map((i) => { const p = list.get(i.id); return p ? { ...i, name: p.name, img: p.img, usd: p.usd, shippable: p.shippable, left: p.stock == null ? MAX_QTY : Math.min(MAX_QTY, Math.max(0, p.stock - (sold[i.id] || 0))) } : { ...i, gone: true }; }) };
   },
@@ -77,7 +79,7 @@ const ROUTES = {
   "POST owner/status": async ({ env, body }) => {
     const note = clean(body.note, 300), was = await loadOrder(body.orderId); if (was && was.status === "shipped" && body.status === "cancelled" && !note) throw new HttpError(400, "It is on its way already. Write why it is cancelled.");
     const r = await db.setStatus(clean(body.orderId, 20), String(body.status), note, body.tracking ? { carrier: clean(body.carrier, 60), number: clean(body.tracking, 60) } : null, Number(body.updatedAt));
-    if (r.problem) throw new HttpError(r.problem === "none" ? 404 : 409, { none: "Order not found.", stale: "The order has changed. Please refresh the page.", step: "This order cannot be given this status now." }[r.problem]); await told(env, "status", publicOrder(r.order)); return { order: await forOwner(r.order) };
+    if (r.problem) throw new HttpError(r.problem === "none" ? 404 : 409, { none: "Order not found.", stale: "The order has changed. Please refresh the page.", step: "This order cannot be given this status now." }[r.problem]); await told(env, "status", publicOrder(r.order), "status:" + r.order.id); return { order: await forOwner(r.order) };
   },
   "POST owner/invoice": async ({ body }) => { const o = await loadOrder(clean(body.orderId, 20)); if (!o) throw new HttpError(404, "Order not found."); return invoiceLink(o, body); },
   /** The store's name, address, phone, own address on the net, registration number and logo, as the merchant wrote them. */
