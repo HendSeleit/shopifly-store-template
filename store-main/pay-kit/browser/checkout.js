@@ -40,7 +40,7 @@ async function readCart() {
 }
 async function openForm() {
   if (paying) return; if (!cart.length) return say(t("Your cart is empty.", "السلة فارغة.")); if (!(await need({ items: cart }))) return; showWindow(t("Checkout", "إتمام الشراء"), `<p class="pic-hint">${t("Loading…", "جاري التحميل…")}</p>`);
-  let note = ""; try { const [n, mine] = await Promise.all([readCart(), api("details").catch(() => ({ details: {} })), loadAddressData()]); note = n; draft = draft || mine.details; } catch (e) { closeWindow(true); return say(why(e)); }
+  let note = ""; try { const [n, mine] = await Promise.all([readCart(), api("details").catch(() => ({ details: {} })), loadAddressData()]); note = n; draft = draft || mine.details; if (on.country && (draft || {}).countryCode !== on.country) draft = { ...draft, countryCode: on.country, regionCode: "" }; } catch (e) { closeWindow(true); return say(why(e)); }
   if (!goods.length) { closeWindow(true); return say(note); } shipping = sent() ? (S.config.shipping[0] || {}).id : null; drawForm(note);
 }
 function drawForm(note) {

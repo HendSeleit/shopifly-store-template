@@ -38,7 +38,6 @@ export async function createOrder({ env, user, body }) {
     const limit = p.stock != null ? Math.min(MAX_QTY, p.stock - (sold[id] || 0)) : MAX_QTY; if (limit < 1) throw new HttpError(409, `"${p.name}" is no longer available.`); if (qty > limit) throw new HttpError(409, `Only ${limit} available of "${p.name}".`);
     subtotal = cents(subtotal + p.usd * qty); items.push({ id, name: clean(p.name, 200), img: clean(p.img, 500), qty, usd: p.usd, shippable: p.shippable });
   }
-  await checkWhole(env, items);
   const needsShipping = items.some((i) => i.shippable); let shipping = null;
   if (needsShipping) {
     const opt = SETTINGS.shipping.find((s) => s.id === body.shippingId); if (!opt) throw new HttpError(400, "Please choose a shipping option.");
@@ -46,6 +45,7 @@ export async function createOrder({ env, user, body }) {
   }
   const usd = cents(subtotal + (shipping ? shipping.usd : 0)); if (cents(Number(body.seenUsd)) !== usd) throw new HttpError(412, "The prices have changed. Please look at the new total before you pay.");
   const customer = { ...readContact(body.customer, { required: true, address: needsShipping }), notes: cleanMultiline((body.customer || {}).notes, 300) }, location = needsShipping ? readLocation(body.location) : null;      // the position is kept with this order only
+  await checkWhole(env, items, customer);
   const rate = await rateNow(), now = Date.now();
   const order = { id: newId(SETTINGS.orderPrefix + "-"), uid: user.uid, username: user.username, status: "awaiting_payment", usd, ...piOf({ items, shipping, usd }, rate), quotedAt: now, currency: "Pi", test: testPrice() != null,
     customer, ...(location ? { location } : {}), createdAt: now, updatedAt: now, ...newToken(), history: [{ status: "awaiting_payment", at: now, note: "Order created", by: "customer" }] };

@@ -61,7 +61,7 @@ export async function approvePayment({ paymentId, user }) {
   }
   // Pieces are kept for this buyer BEFORE Pi lets the money go, so one piece is never sold twice.
   const list = await goods(env, o.items.map((i) => i.id)), missing = o.items.find((i) => !list.has(i.id)); if (missing) throw new HttpError(409, `"${missing.name}" is no longer available.`);
-  await checkWhole(env, o.items);
+  await checkWhole(env, o.items, o.customer);
   const held = await db.hold(o.id, o.items.map((i) => ({ id: i.id, qty: i.qty, stock: list.get(i.id).stock })), HOLD_MS); if (!held.ok) throw new HttpError(409, `"${o.items.find((i) => i.id === held.id).name}" is no longer available.`);
   if (o.paymentId !== paymentId && !(await db.patchUnpaid(o.id, { paymentId, asked: [...(o.asked || []), { paymentId, rate: o.rate, at: Date.now() }].slice(-20) }, { paymentId: o.paymentId, total: o.total, quotedAt: o.quotedAt }))) throw new HttpError(409, "This order is no longer waiting for payment.");
   if (!(payment.status && payment.status.developer_approved) && !(await act(paymentId, "approve")).ok) throw new HttpError(502, "Pi could not approve this payment."); return { ok: true };
