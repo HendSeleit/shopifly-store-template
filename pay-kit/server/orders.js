@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { db } from "./db.js";
 import { SETTINGS } from "../store.settings.js";
-import { HttpError, assertPaymentsOpen, clean, cleanMultiline, goods, newId, rateNow, shippingPrice, testPrice } from "./core.js";
+import { HttpError, assertPaymentsOpen, clean, cleanMultiline, checkWhole, goods, newId, rateNow, shippingPrice, testPrice } from "./core.js";
 import { readContact, readLocation } from "./address.js";
 import { cents, piOf } from "./rate.js";
 
@@ -22,7 +22,7 @@ export function isRefunded(o) {
 }
 /** What the customer may see: also the receipt. Never the pay token, unless asked for right after creation. */
 export function publicOrder(o, { withToken = false } = {}) {
-  const { payToken, payTokenExp, paymentId, moneySent, asked, piAsked, quotedAt, ...rest } = o;
+  const { payToken, payTokenExp, paymentId, moneySent, asked, piAsked, quotedAt, sites, ...rest } = o;
   if (rest.extraPayments) rest.extraPayments = rest.extraPayments.map(({ txid, amount, at }) => ({ txid, amount, at })); if (isRefunded(o)) rest.refunded = true;
   return withToken ? { ...rest, payToken, payTokenExp } : rest;
 }
@@ -38,6 +38,7 @@ export async function createOrder({ env, user, body }) {
     const limit = p.stock != null ? Math.min(MAX_QTY, p.stock - (sold[id] || 0)) : MAX_QTY; if (limit < 1) throw new HttpError(409, `"${p.name}" is no longer available.`); if (qty > limit) throw new HttpError(409, `Only ${limit} available of "${p.name}".`);
     subtotal = cents(subtotal + p.usd * qty); items.push({ id, name: clean(p.name, 200), img: clean(p.img, 500), qty, usd: p.usd, shippable: p.shippable });
   }
+  await checkWhole(env, items);
   const needsShipping = items.some((i) => i.shippable); let shipping = null;
   if (needsShipping) {
     const opt = SETTINGS.shipping.find((s) => s.id === body.shippingId); if (!opt) throw new HttpError(400, "Please choose a shipping option.");

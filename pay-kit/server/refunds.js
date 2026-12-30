@@ -91,7 +91,7 @@ const isThis = (t, p) => p.type === "payment" && p.asset_type === "native" && p.
 /** The network shows it. Arrived once Pi has recorded it too; until then it waits with the mark "sent". */
 async function arrived(t, txid, at) {
   if (!(await payout.complete(t, txid)) && t.status === "waiting") return (await db.patchTransfer(t.id, { sent: txid })) || loadTransfer(t.id);
-  const r = await db.confirmTransfer(t.id, txid, at); if (r.changed) await (t.kind === "gift" ? told(env, "gift", { id: t.id, person: t.person, amount: t.amount, message: t.message, txid }) : told(env, "refunded", publicOrder(r.order))); return r.transfer && r.transfer.status === "arrived" && r.transfer.txid === txid ? r.transfer : null;
+  const r = await db.confirmTransfer(t.id, txid, at); if (r.changed) await (t.kind === "gift" ? told(env, "gift", { id: t.id, person: t.person, amount: t.amount, message: t.message, txid }, "gift:" + t.id) : told(env, "refunded", publicOrder(r.order), "refunded:" + t.id)); return r.transfer && r.transfer.status === "arrived" && r.transfer.txid === txid ? r.transfer : null;
 }
 /** Asks the public network about one refund, and records what it says. */
 export async function checkTransfer(t) {

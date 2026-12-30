@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { AGAIN, FRESH, VALID, nextRate } from "./rate.js";
-import { askWaiting } from "./pay.js";
+import { askWaiting, retell } from "./pay.js";
 import { isRefunded } from "./orders.js";
 import { canWrite, invoicePdf } from "./invoice-pdf.js";
 import { SETTINGS } from "../store.settings.js";
@@ -32,6 +32,7 @@ export class CheckoutDB extends DurableObject {
       CREATE TABLE IF NOT EXISTS invoices (n INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL UNIQUE, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS invoices_waiting (n INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL UNIQUE);
       CREATE TABLE IF NOT EXISTS closed (payment_id TEXT PRIMARY KEY, order_id TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL, asked INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS untold (k TEXT PRIMARY KEY, what TEXT NOT NULL, id TEXT NOT NULL, next INTEGER NOT NULL, tries INTEGER NOT NULL);
     `);
   }
   _one(f) { return this.ctx.storage.transactionSync(f); }
@@ -103,9 +104,21 @@ export class CheckoutDB extends DurableObject {
   _open() { return this._rows("SELECT v FROM orders WHERE status = 'awaiting_payment'").map((r) => JSON.parse(r.v)).map((o) => ({ o, at: nextAsk(o) })).filter((x) => x.at !== null).sort((a, b) => a.at - b.at); }
   /** The orders whose time to ask Pi has come, marked as asked now. */
   waitingToAsk(count) { return this._one(() => { const now = Date.now(); return this._open().filter((x) => x.at <= now).slice(0, count).map(({ o }) => { this._save({ ...o, piAsked: now }); return { id: o.id, uid: o.uid, status: o.status, moneySent: !!o.moneySent, paymentId: o.paymentId, createdAt: o.createdAt }; }); }); }
-  /** Without an open payment there is no alarm, so it costs nothing. */
-  wakeToAsk() { const [x] = this._open(); if (x) this.ctx.waitUntil(this.ctx.storage.setAlarm(Math.max(Date.now(), x.at))); return x ? x.at : null; }
-  async alarm() { try { await askWaiting(); } catch (e) { console.error("Payments:", e.message); } this.wakeToAsk(); }
+  /** Without an open payment, or news to tell again, there is no alarm, so it costs nothing. */
+  wakeToAsk() { const [x] = this._open(), [u] = this._rows("SELECT next FROM untold ORDER BY next LIMIT 1"), at = Math.min(x ? x.at : Infinity, u ? u.next : Infinity); if (at < Infinity) this.ctx.waitUntil(this.ctx.storage.setAlarm(Math.max(Date.now(), at))); return at < Infinity ? at : null; }
+  async alarm() { for (const work of [askWaiting, retell]) try { await work(); } catch (e) { console.error("Payments:", e.message); } this.wakeToAsk(); }
+  /** News for the template, written in the same step as the change itself, so a lost connection never loses it. */
+  _tell(what, id, of = id) { this.sql.exec("INSERT INTO untold (k, what, id, next, tries) VALUES (?, ?, ?, ?, 0) ON CONFLICT (k) DO UPDATE SET next = excluded.next, tries = 0", what + ":" + of, what, id, Date.now() + 2 * MINUTE); }
+  toldDone(k) { this.sql.exec("DELETE FROM untold WHERE k = ?", k); }
+  untold(count) { return this._one(() => { const now = Date.now(), l = this._rows("SELECT * FROM untold WHERE next <= ? ORDER BY next LIMIT ?", now, count); for (const x of l) this.sql.exec("UPDATE untold SET tries = tries + 1, next = ? WHERE k = ?", now + Math.min(60, 2 ** (x.tries + 1)) * MINUTE, x.k); return l; }); }
+  /** prefix: the first part of the ids of its lines. An order with several of the template's bills goes as far as the slowest of them. */
+  follow(prefix, status) {
+    const steps = ["paid", "processing", "shipped", "delivered"], to = steps.indexOf(status); if (to < 1 || !/^[a-f0-9]{24}-$/.test(prefix)) return null;
+    return this._one(() => {
+      const [r] = this._rows("SELECT v FROM orders WHERE status IN ('paid', 'processing', 'shipped') AND instr(v, ?) > 0 LIMIT 1", '"id":"' + prefix); if (!r) return null; const o = JSON.parse(r.v), all = [...new Set(o.items.map((i) => i.id.slice(0, 25)))];
+      o.sites = { ...o.sites, [prefix]: to }; const least = Math.min(...all.map((p) => o.sites[p] || 0)); if (least <= steps.indexOf(o.status)) return this._save(o); o.status = steps[least]; this._say(o, o.status, "", "store"); this._owed(o); return this._save(o);
+    });
+  }
   /** Orders older than a day that never had a payment. They end without asking anybody. */
   endOld(ms) { const now = Date.now(); for (const r of this._rows("SELECT v FROM orders WHERE status = 'awaiting_payment' AND created < ? LIMIT 200", now - ms)) { const o = JSON.parse(r.v); if (!o.paymentId) this.cancelUnpaid(o.id, "Not paid within 24 hours", "system"); } }
 
@@ -175,9 +188,9 @@ export class CheckoutDB extends DurableObject {
       else if (o.status === "cancelled" && !o.txid) { Object.assign(o, got, { refundNeeded: true }); this._say(o, "cancelled", "Payment arrived after the order was cancelled: refund needed", "system"); }
       else {
         const extra = o.extraPayments || []; if (o.paymentId === paymentId || extra.some((p) => p.paymentId === paymentId)) return { changed: false, order: o };
-        o.extraPayments = [...extra, { paymentId, txid, network, amount, at: now }]; o.refundNeeded = true; this._say(o, o.status, "A second payment arrived for this order: refund needed", "system"); return { changed: true, duplicate: true, order: this._save(o) };
+        o.extraPayments = [...extra, { paymentId, txid, network, amount, at: now }]; o.refundNeeded = true; this._say(o, o.status, "A second payment arrived for this order: refund needed", "system"); this._tell("paid", id, paymentId); return { changed: true, duplicate: true, order: this._save(o) };
       }
-      delete o.moneySent; this._save(o); this.sql.exec("DELETE FROM holds WHERE order_id = ?", id); return { changed: true, order: o };
+      delete o.moneySent; this._save(o); this._tell("paid", id, paymentId); this.sql.exec("DELETE FROM holds WHERE order_id = ?", id); return { changed: true, order: o };
     });
   }
 
@@ -186,7 +199,7 @@ export class CheckoutDB extends DurableObject {
     return this._one(() => {
       const o = this._order(id), next = o && (isRefunded(o) ? [] : { paid: ["processing", "shipped", "cancelled", ...(o.shipping ? [] : ["delivered"])], processing: ["shipped", "cancelled", ...(o.shipping ? [] : ["delivered"])], shipped: ["shipped", "processing", "delivered", "cancelled"], delivered: ["shipped"] }[o.status] || []);
       if (!o) return { problem: "none" }; if (seen !== o.updatedAt) return { problem: "stale", order: o }; if (!next.includes(status)) return { problem: "step", order: o };
-      if (tracking) o.tracking = tracking; o.status = status; this._say(o, status, note, "store"); this._owed(o); return { order: this._save(o) };
+      if (tracking) o.tracking = tracking; o.status = status; this._say(o, status, note, "store"); this._owed(o); this._tell("status", id); return { order: this._save(o) };
     });
   }
 
@@ -226,7 +239,7 @@ export class CheckoutDB extends DurableObject {
   confirmTransfer(id, txid, at) {
     return this._one(() => {
       const t = this._transfer(id); if (!t || t.status === "arrived" || this._rows("SELECT 1 FROM transfer_tx WHERE tx = ?", txid).length) return { changed: false, transfer: t };
-      this._saveTransfer(Object.assign(t, { status: "arrived", txid, arrivedAt: at, updatedAt: Date.now(), failed: false })); this.sql.exec("INSERT INTO transfer_tx (tx, id) VALUES (?, ?)", txid, id); if (t.kind === "gift") return { changed: true, transfer: t };
+      this._saveTransfer(Object.assign(t, { status: "arrived", txid, arrivedAt: at, updatedAt: Date.now(), failed: false })); this.sql.exec("INSERT INTO transfer_tx (tx, id) VALUES (?, ?)", txid, id); this._tell(t.kind === "gift" ? "gift" : "refunded", t.kind === "gift" ? id : t.orderId, id); if (t.kind === "gift") return { changed: true, transfer: t };
       const o = this._order(t.orderId); o.refunds = [...(o.refunds || []), { id, payment: t.payment, amount: t.amount, message: t.message, at, txid, paymentId: t.paymentId }]; this._owed(o); this._say(o, o.status, "Refund arrived", "system"); return { changed: true, transfer: t, order: this._save(o) };
     });
   }

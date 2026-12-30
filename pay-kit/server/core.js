@@ -78,4 +78,7 @@ export async function goods(env, ids) {
 export function shippingPrice(opt, subtotal) { const test = testPrice(); if (test != null) return test; return opt.freeOver != null && subtotal >= opt.freeOver ? 0 : opt.usd ?? null; }
 /** Nothing is sold on an old or a doubtful price of Pi. */
 export async function rateNow() { const r = await db.piRate(); if (!r) throw new HttpError(503, "The Pi price is being updated. Please try again in a moment."); return r; }
-export async function told(env, what, order) { try { await SETTINGS.onChange(env, what, order); } catch (e) { console.error("onChange:", what, e.message); } }
+/** The template may refuse an order as a whole, for example when only a part of one of its own bills is in it. items: [{ id, qty }] */
+export async function checkWhole(env, items) { const why = SETTINGS.check ? await SETTINGS.check(env, items.map(({ id, qty }) => ({ id, qty }))) : ""; if (why) throw new HttpError(409, why); }
+/** News for the template. The database wrote it down in the same step as the money (untold in checkout-db.js), and it is taken away only after the template took it. What stays is told again by retell. */
+export async function told(env, what, order, key) { try { await SETTINGS.onChange(env, what, order); } catch (e) { console.error("onChange:", what, e.message); if (key) await db.wakeToAsk().catch(() => {}); return false; } if (key) await db.toldDone(key).catch(() => {}); return true; }
