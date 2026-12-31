@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://sdk.minepi.com; style-src 'self'; connect-src 'self' https://api.minepi.com; img-src 'self' data:; frame-src https:; form-action 'none'; base-uri 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Pi</title>
+<link rel="preload" href="https://sdk.minepi.com/pi-sdk.js" as="script">
+<link rel="stylesheet" href="/pay/pi-phone.css">
+</head>
+<body data-state="open">
+<main class="pp" aria-live="polite">
+<p id="pp-name"></p>
+<div class="pp-mark" aria-hidden="true"></div>
+<h1 id="pp-head">جاري فتح محفظتك…</h1>
+<dl><div><dt id="pp-lo">الطلب</dt><dd><bdi id="pp-order" dir="ltr"></bdi></dd></div><div><dt id="pp-la">المبلغ</dt><dd><b id="pp-usd">…</b><small id="pp-pi"></small></dd></div></dl>
+<p id="pp-text"></p>
+<div id="pp-acts"></div>
+</main>
+<script src="/pay/pi-phone.js"></script>
+</body>
+</html>
