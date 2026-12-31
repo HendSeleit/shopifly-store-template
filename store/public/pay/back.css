@@ -1,2 +1,3 @@
 body{margin:0;padding:20vh 20px;text-align:center;font:500 18px/1.8 Tahoma,Arial,sans-serif;color:#1c1830;background:#fff}
+/* تظهر بعد نصف ثانية فقط، فلا تومض عند الاتصال السريع */ body>p,body>a{animation:in .25s .5s both} .now>p,.now>a{animation:none} @keyframes in{from{opacity:0}to{opacity:1}}
 a{display:inline-block;padding:12px;color:#4b2bb0}
