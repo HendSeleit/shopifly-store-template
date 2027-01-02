@@ -13,14 +13,15 @@
 <!-- The only page with a box for a wallet key. No script from outside may ever be added here: see browser/sign.js -->
 <main class="pic pic-box">
   <h2 data-en="Sign and send" data-ar="التوقيع والإرسال"></h2>
-  <div id="signFacts"></div>
+  <div id="signFacts"></div><ul id="signList" class="pic-list" hidden></ul>
   <div id="signBox" hidden>
     <div class="pic-field"><label for="signKey" data-en="Key of the app's wallet" data-ar="مفتاح محفظة التطبيق"></label>
     <input id="signKey" type="password" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" maxlength="80"></div>
-    <p class="pic-hint" data-en="The key is used on this device only. It is not saved or sent anywhere, and the box is emptied as soon as you press the button. If the browser offers to save it, refuse." data-ar="يُستخدم المفتاح على هذا الجهاز فقط. لا يُحفظ ولا يُرسل إلى أي مكان، وتُفرّغ الخانة فور الضغط على الزر. إذا عرض المتصفح حفظه، يُرجى الرفض."></p>
+    <p class="pic-hint" id="signHint" data-en="The key is used on this device only. It is not saved or sent anywhere, and the box is emptied as soon as you press the button. If the browser offers to save it, refuse." data-ar="يُستخدم المفتاح على هذا الجهاز فقط. لا يُحفظ ولا يُرسل إلى أي مكان، وتُفرّغ الخانة فور الضغط على الزر. إذا عرض المتصفح حفظه، يُرجى الرفض."></p>
     <button type="button" class="pic-btn" id="signBtn" data-en="Sign and send" data-ar="توقيع وإرسال"></button>
   </div>
   <p class="pic-msg" id="signMsg" role="status" hidden></p><p class="pic-hint" id="signClip"></p>
+  <button type="button" class="pic-btn ghost" id="signStop" data-en="Stop after this one" data-ar="التوقف بعد هذه العملية" hidden></button>
   <button type="button" class="pic-btn ghost" id="signBack" data-en="Back" data-ar="رجوع"></button>
 </main>
 <script src="pi-sign.js"></script>
